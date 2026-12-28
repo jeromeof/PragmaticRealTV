@@ -80,7 +80,10 @@ public class MainActivity extends Activity {
     private TextView infoChannel, infoTitle, infoTime, infoAbout, bannerTitle, bannerNow, bannerNext, note, number;
     private ProgressBar progress;
 
-    private final Runnable hideBanner = () -> banner.setVisibility(View.GONE);
+    private final Runnable hideBanner = () -> {
+        banner.setVisibility(View.GONE);
+        android.util.Log.i("RealTV", "banner hidden");
+    };
     private final Runnable redraw = this::refresh;
     private final Runnable listings = () -> {
         handler.removeCallbacks(redraw);
@@ -164,7 +167,14 @@ public class MainActivity extends Activity {
                 grid.now();
                 grid.reveal(playing);
                 tv.reset();
-                handler.post(() -> tune(playing));
+                // A new surface as well: after sleep the old one can stay blank
+                // although the tuner says it has a picture.
+                tv.setVisibility(View.INVISIBLE);
+                handler.postDelayed(() -> {
+                    tv.setVisibility(View.VISIBLE);
+                    android.util.Log.i("RealTV", "woke, picture shown again");
+                    tune(playing);
+                }, 500);
             }, 2500);
         }
     };
@@ -570,6 +580,13 @@ public class MainActivity extends Activity {
                 if (reason != 1 && reason != 3 && reason != 4) note.setText("No signal on this channel");
             }
         });
+
+        // A sheet too faint to see, over the picture. Without it nothing at all is
+        // left to draw when the full screen banner goes, and the TV (seen on a TCL)
+        // stops refreshing that layer and leaves the banner showing.
+        View sheet = new View(this);
+        sheet.setBackgroundColor(0x01000000);
+        root.addView(sheet);
 
         note = text(16, SOFT);
         FrameLayout.LayoutParams foot = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
