@@ -1,0 +1,6 @@
+local.properties
+.gradle/
+build/
+local.sh
+__pycache__/
+*.wgt

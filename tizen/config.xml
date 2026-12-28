@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="http://pragmaticaudio.com/RealTVProbe" version="0.1.0" viewmodes="maximized">
+    <tizen:application id="PragRealTV.probe" package="PragRealTV" required_version="3.0"/>
+    <tizen:app-control>
+        <tizen:src name="index.html" reload="disable"/>
+        <tizen:operation name="http://samsung.com/appcontrol/operation/eden_resume"/>
+    </tizen:app-control>
+    <tizen:metadata key="http://samsung.com/tv/metadata/use.preview" value="bg_service"/>
+    <tizen:service id="PragRealTV.service" auto-restart="false">
+        <tizen:content src="service/service.js"/>
+        <tizen:name>service</tizen:name>
+        <tizen:icon src="icon.png"/>
+        <tizen:description>What's on, for the home bar</tizen:description>
+        <tizen:category name="http://tizen.org/category/service"/>
+    </tizen:service>
+    <content src="index.html"/>
+    <icon src="icon_16x9.png" width="1920" height="1080"/>
+    <icon src="icon.png" width="512" height="512"/>
+    <name>Saorview TV</name>
+    <tizen:profile name="tv"/>
+    <tizen:setting background-support="enable" screen-orientation="landscape" hwkey-event="enable"/>
+    <tizen:privilege name="http://tizen.org/privilege/internet"/>
+    <tizen:privilege name="http://tizen.org/privilege/tv.channel"/>
+    <tizen:privilege name="http://tizen.org/privilege/tv.window"/>
+    <tizen:privilege name="http://tizen.org/privilege/tv.audio"/>
+    <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
+    <tizen:privilege name="http://tizen.org/privilege/application.launch"/>
+    <access origin="*" subdomains="true"/>
+</widget>

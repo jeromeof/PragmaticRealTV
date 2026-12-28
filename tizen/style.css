@@ -1,0 +1,41 @@
+html,body{margin:0;width:1920px;height:1080px;overflow:hidden;background:transparent;color:#fff;font:26px sans-serif}
+[hidden]{display:none!important}
+/* Panels round the picture: it shows through the gap they leave. */
+.p{position:absolute;background:#140e17}
+#top{left:0;top:0;width:1920px;height:150px}
+#left{left:0;top:150px;width:56px;height:342px}
+#right{left:664px;top:150px;width:1256px;height:342px}
+#under{left:0;top:492px;width:1920px;height:588px}
+#brand{position:absolute;left:56px;top:35px;font-size:40px;line-height:80px}
+#brand img{width:80px;height:80px;vertical-align:top;margin-right:20px}
+#tabs{position:absolute;left:710px;top:42px;white-space:nowrap}
+.tab{display:inline-block;width:280px;line-height:66px;margin-right:20px;text-align:center;border-radius:14px;background:#261c2c;border:3px solid transparent;font-size:32px}
+.tab.chosen{border-color:#f98bd0}
+.tab.on{background:#f98bd0;color:#140e17}
+#clock{position:absolute;right:56px;top:60px;color:#c9bfcc;font-size:36px}
+#info{position:absolute;left:710px;top:160px;width:1150px;height:320px;overflow:hidden}
+#iname,#itime{color:#f98bd0}
+#ititle{font-size:46px;margin:6px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#iabout{color:#c9bfcc;margin-top:12px;line-height:36px}
+#grid{position:absolute;left:56px;top:510px;width:1808px}
+.row{height:74px;margin-bottom:6px;white-space:nowrap}
+.ch,.cell{display:inline-block;height:74px;line-height:74px;overflow:hidden;text-overflow:ellipsis;vertical-align:top;border-radius:10px;background:#261c2c}
+.ch{width:440px;margin-right:8px}
+.ch b{display:inline-block;width:92px;text-align:right;margin-right:18px;color:#c9bfcc;font-weight:normal}
+.cell{width:668px;margin-right:6px;padding:0 0 0 18px;box-sizing:border-box}
+.cell small{color:#c9bfcc;margin-right:14px}
+.row.on .ch{background:#f98bd0;color:#140e17}
+.row.on .ch b,.row.on .cell.on small{color:#140e17}
+.row.on .cell.on{background:#f98bd0;color:#140e17}
+.row.playing .ch{box-shadow:inset 8px 0 #f98bd0}
+#banner,#ask{position:absolute;background:rgba(20,14,23,.96);border-radius:20px;padding:30px 44px}
+#banner{left:80px;right:80px;bottom:60px;font-size:34px}
+#ask{left:460px;top:400px;width:910px;line-height:52px;text-align:center;font-size:32px;border:3px solid #f98bd0}
+#note{position:absolute;left:0;right:0;bottom:6px;text-align:center;color:#c9bfcc}
+#hint{display:inline-block;line-height:72px;margin-left:16px;color:#c9bfcc;vertical-align:top}
+.bname{color:#f98bd0;font-size:42px;margin-bottom:8px}
+.bname span{float:right;color:#c9bfcc;font-size:34px}
+#banner .bar{height:8px;margin:12px 0;background:#3a2c42;border-radius:4px}
+#banner .bar i{display:block;height:8px;background:#f98bd0;border-radius:4px}
+.bnext{color:#c9bfcc;font-size:30px}
+.bhint{margin-top:10px;text-align:right;color:#f98bd0;font-size:28px}
