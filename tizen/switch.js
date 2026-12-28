@@ -10,7 +10,9 @@
   var R = root.RealTV || (root.RealTV = {});
   // While the TV's menus cover the app it only wakes about once a second, and
   // presses sent without letting go arrive all together. So one step a second.
-  var STEP = 700;
+  // A second between presses: closer and the TV can miss one, when its menus
+  // aren't already slowing the app to about that.
+  var STEP = 1000;
 
   R.keys = function (band) {
     return ['KEY_GUIDE', 'KEY_COLOR', 'KEY_RIGHT', 'KEY_ENTER', band === 'aerial' ? 'KEY_UP' : 'KEY_DOWN', 'KEY_ENTER'];
