@@ -63,4 +63,7 @@ for band, shapes in (('aerial', AERIAL), ('dish', DISH)):
     # As narrow as the TV allows a tile to be, with room around the drawing.
     draw('tile.tmp', 167, 250, shapes, 0.7, 290 if band == 'aerial' else 260)
     subprocess.run(['sips', '-s', 'format', 'jpeg', '-s', 'formatOptions', '90', 'tile.tmp', '--out', 'tiles/tile_%s.jpg' % band], check=True, capture_output=True)
+    # The shape of a programme picture.
+    draw('tile.tmp', 456, 257, shapes, 0.8, 290 if band == 'aerial' else 260)
+    subprocess.run(['sips', '-s', 'format', 'jpeg', '-s', 'formatOptions', '90', 'tile.tmp', '--out', 'tiles/wide_%s.jpg' % band], check=True, capture_output=True)
 os.remove('tile.tmp')
