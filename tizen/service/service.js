@@ -14,10 +14,10 @@ var ART = 'https://raw.githubusercontent.com/jeromeof/PragmaticRealTV/main/tizen
 
 // Changes the TV's aerial without staying in the app.
 function switches() {
-  return [['Saorview', 'aerial'], ['Freesat', 'dish']].map(function (s) {
-    return { title: s[0], image_url: ART + 'tile_' + s[1] + '.jpg', image_ratio: '2by3',
-      action_data: JSON.stringify({ key: 'switch:' + s[1] }), is_playable: false };
-  });
+  // Only Freesat: opening the app, or picking a channel, already goes to
+  // Saorview.
+  return [{ title: 'Freesat', subtitle: 'Switch to Freesat', image_url: ART + 'wide_dish.jpg', image_ratio: '16by9',
+    action_data: JSON.stringify({ key: 'switch:dish' }), is_playable: true }];
 }
 
 // build.sh REPORT=1 has it say what the TV made of the tiles.
@@ -27,7 +27,7 @@ function log(text, done) {
   try {
     var to = require('url').parse(REPORT);
     to.method = 'POST';
-    var req = require('http').request(to, function (res) { res.resume(); if (done) { done(); } });
+    var req = require('http').request(to, function (res) { res.resume(); if (done) { done(true); } });
     req.on('error', function () { if (done) { done(); } });
     req.end('realtv service: ' + text);
   } catch (e) { if (done) { done(); } }
@@ -60,20 +60,28 @@ function tile(name, events, now) {
   return null;
 }
 
-function get(path, done) {
+// A request that fails is tried once more: a channel without listings has no
+// tile, and the row would then start at the next one.
+function get(path, done, again) {
   var over = false;
-  function end(value) { if (!over) { over = true; done(value); } }
+  function end(value) {
+    if (over) { return; }
+    over = true;
+    if (value) { done(value); }
+    else if (again) { log('no listings from ' + path); done([]); }
+    else { get(path, done, true); }
+  }
   try {
     var req = https.get('https://awk.epgsky.com/hawk/linear/' + path, function (res) {
       var parts = [];
       res.on('data', function (d) { parts.push(d); });
       res.on('end', function () {
-        try { end(JSON.parse(Buffer.concat(parts).toString('utf8')).schedule[0].events); } catch (e) { end([]); }
+        try { end(JSON.parse(Buffer.concat(parts).toString('utf8')).schedule[0].events); } catch (e) { end(null); }
       });
     });
-    req.on('error', function () { end([]); });
-    req.setTimeout(15000, function () { req.abort(); end([]); });
-  } catch (e) { end([]); }
+    req.on('error', function () { end(null); });
+    req.setTimeout(15000, function () { req.abort(); end(null); });
+  } catch (e) { end(null); }
 }
 
 // Yesterday's listings too: what's on just after midnight started then.
@@ -87,6 +95,9 @@ var busy = false;
 function publish() {
   if (busy) { return; }
   busy = true;
+  listings();
+}
+function listings() {
   log('started');
   var now = Date.now(), tiles = [], left = CHANNELS.length;
   function finish() {
@@ -100,7 +111,7 @@ function publish() {
       var shown = tiles.filter(Boolean);
       // The switches are there even when the listings can't be fetched.
       var sections = [{ title: 'Switch to', tiles: switches() }];
-      if (shown.length) { sections.push({ title: 'On Saorview now', tiles: shown }); }
+      if (shown.length) { sections.push({ title: 'On Saorview at ' + time(now), tiles: shown }); }
       try {
         webapis.preview.setPreviewData(JSON.stringify({ sections: sections }),
           function () { log('tiles set, ' + shown.length + ' on now', finish); },

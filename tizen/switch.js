@@ -8,11 +8,12 @@
 (function (root) {
   'use strict';
   var R = root.RealTV || (root.RealTV = {});
-  // While the TV's menus cover the app it only wakes about once a second, and
-  // presses sent without letting go arrive all together. So one step a second.
-  // A second between presses: closer and the TV can miss one, when its menus
-  // aren't already slowing the app to about that.
-  var STEP = 1000;
+  // The pause after GUIDE, which takes a moment to open, then between the other
+  // presses. Timed on a UE55NU8000 in December 2026: 1500 and 700 work both ways
+  // and take about 7 s, against 12 s at 2000 and 1000; after only 800 the TV
+  // didn't switch. While its menus cover the app it wakes about once a second,
+  // so shorter pauses save nothing more.
+  var GUIDE = 1500, STEP = 700;
 
   R.keys = function (band) {
     return ['KEY_GUIDE', 'KEY_COLOR', 'KEY_RIGHT', 'KEY_ENTER', band === 'aerial' ? 'KEY_UP' : 'KEY_DOWN', 'KEY_ENTER'];
@@ -45,29 +46,39 @@
     };
   };
 
-  // Calls done(true) once every press is sent, or done(false) if the TV's remote
-  // never answered.
-  R.press = function (band, log, done, guideWait) {
+  // Calls done(true) once every press is sent, or done(false, why) if the TV's
+  // remote wouldn't take them. Every step is logged, to find out which.
+  R.press = function (band, log, done, guideWait, step) {
     var ws, started = false, over = false;
-    var give = setTimeout(function () { finish(false); }, 8000);
-    function finish(sent) {
+    // Long enough for someone to answer, should the TV ask whether to allow it.
+    var give = setTimeout(function () { finish(false, 'the TV’s remote service didn’t answer in 35 s'); }, 35000);
+    function finish(sent, why) {
       if (over) { return; }
       over = true;
       clearTimeout(give);
+      log('remote ' + (sent ? 'done' : 'failed: ' + why));
       try { ws.close(); } catch (e) {}
-      done(sent);
+      done(sent, why);
     }
+    log('remote connecting');
     try { ws = new WebSocket('ws://127.0.0.1:8001/api/v2/channels/samsung.remote.control?name=' + btoa('Real TV')); }
-    catch (e) { finish(false); return; }
-    ws.onerror = function () { if (!started) { finish(false); } };
+    catch (e) { finish(false, 'no connection: ' + e.message); return; }
+    ws.onopen = function () { log('remote open'); };
+    ws.onerror = function () { log('remote error, state ' + ws.readyState); if (!started) { finish(false, 'the connection to the TV’s remote service failed'); } };
+    ws.onclose = function (e) { if (!over) { finish(false, 'the connection closed (' + (e && e.code) + ')' + (started ? ' part way' : '')); } };
     ws.onmessage = function (e) {
-      if (started || JSON.parse(e.data).event !== 'ms.channel.connect') { return; }
+      var event = '';
+      try { event = JSON.parse(e.data).event; } catch (x) {}
+      log('remote says ' + (event || String(e.data).slice(0, 120)));
+      if (started) { return; }
+      if (event === 'ms.channel.unauthorized' || event === 'ms.channel.timeOut') { finish(false, 'the TV refused the remote: ' + event); return; }
+      if (event !== 'ms.channel.connect') { return; }
       started = true;
       clearTimeout(give);
       var steps = R.plan(band), began = Date.now();
       function send(keys) {
         keys.forEach(function (key) {
-          log('press ' + key + ' at ' + (Date.now() - began));
+          log('press ' + key + ' at ' + (Date.now() - began) + ' ms, socket ' + ws.readyState + ', focus ' + focused());
           // 'Press:KEY_X' holds a key down and 'Release:KEY_X' lets it go.
           var part = key.split(':');
           ws.send(JSON.stringify({ method: 'ms.remote.control', params: { Cmd: part[1] ? part[0] : 'Click',
@@ -77,13 +88,14 @@
       // The TV can't be asked about the change while its guide is open, so one
       // step after the last OK is the end: coming to the front closes the guide.
       (function next(i) {
+        if (over) { return; }
         if (i === steps.length) { finish(true); return; }
         send(steps[i]);
-        // The guide takes a moment to open.
-        setTimeout(function () { next(i + 1); }, i === 0 ? guideWait || 2000 : STEP);
+        setTimeout(function () { next(i + 1); }, i === 0 ? guideWait || GUIDE : step || STEP);
       }(0));
     };
   };
+  function focused() { return typeof document !== 'undefined' && document.hasFocus() ? 'ours' : 'elsewhere'; }
 
   if (typeof module !== 'undefined') { module.exports = R; }
 }(typeof window !== 'undefined' ? window : global));

@@ -12,21 +12,37 @@
   var BANDS = ['aerial', 'dish'], NAMES = { aerial: 'Saorview', dish: 'Freesat' };
   var rows = [], services = null, schedules = {}, wanted = {};
   var band = null, selected = 0, top = 0, column = 0, tab = 0, inTabs = false, full = false, playing = -1;
+  var switchingSince = 0, logFrom = -1, PAGE = 20;
   var bannerTimer = null, switching = false, retry = null, hiddenAt = 0, pending = null, hint = false, leave = null;
 
   function $(id) { return document.getElementById(id); }
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); }
-  function log(text) {
-    if (REPORT.indexOf('http') !== 0) { return; }
-    try { var x = new XMLHttpRequest(); x.open('POST', REPORT); x.send('realtv: ' + text); } catch (e) {}
+  // The log is kept on the TV, so that a failure can be read afterwards: the
+  // Log tab shows it, and a REPORT=1 build sends all of it to the Mac.
+  var KEPT = 500, lines = stored('log');
+  function stamp() {
+    var d = new Date();
+    function two(n) { return ('0' + n).slice(-2); }
+    return two(d.getDate()) + '/' + two(d.getMonth() + 1) + ' ' + two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds());
   }
+  function send(text) {
+    if (REPORT.indexOf('http') !== 0) { return; }
+    try { var x = new XMLHttpRequest(); x.open('POST', REPORT); x.send(text); } catch (e) {}
+  }
+  function log(text) {
+    lines.push(stamp() + '  ' + text);
+    if (lines.length > KEPT) { lines.splice(0, lines.length - KEPT); }
+    try { localStorage.setItem('log', JSON.stringify(lines)); } catch (e) {}
+    send('realtv: ' + text);
+  }
+  if (lines.length) { send('--- kept on the TV ---\n' + lines.join('\n')); }
   function note(text) { $('note').textContent = text || ''; }
   function stored(key) { try { return JSON.parse(localStorage.getItem(key)) || []; } catch (e) { return []; } }
   function time(at) { var d = new Date(at); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
   window.onerror = function (message, file, line) { log('error ' + message + ' ' + file + ':' + line); };
 
   // Channels. The list is read again whenever the aerial may have changed.
-  function load(then) {
+  function load(then, failed) {
     tizen.tvchannel.getChannelList(function (found) {
       var read = R.read(found);
       band = read.band;
@@ -39,7 +55,11 @@
       log('on the ' + band + ', ' + rows.length + ' channels');
       if (then) { then(); }
       draw();
-    }, function (e) { note('Couldn’t read the TV’s channels: ' + e.message); }, 'ALL', 0, 3000);
+    }, function (e) {
+      note('Couldn’t read the TV’s channels: ' + e.message);
+      log('channels failed ' + e.message);
+      if (failed) { failed(); }
+    }, 'ALL', 0, 3000);
   }
 
   function same(a, b) { return a.originalNetworkID === b.originalNetworkID && a.programNumber === b.programNumber; }
@@ -68,24 +88,42 @@
 
   function say(html) {
     retry = null;
+    logFrom = -1;
+    $('ask').className = '';
     $('ask').innerHTML = html || '';
     $('ask').hidden = !html;
   }
 
   // Changes the TV to the other aerial and comes back to its listing.
-  function switchTo(to, guideWait) {
-    if (to === band) { inTabs = false; draw(); return; }
+  function switchTo(to, guideWait, why) {
+    var on = bandNow();
+    log('switch to ' + NAMES[to] + ' (' + (why || 'retry') + '): TV is on ' + NAMES[on] + ', guide shows ' + NAMES[band] +
+      ', focus ' + document.hasFocus() + ', hidden ' + document.hidden);
+    // Asked of the TV each time: what the guide last read can be out of date.
+    if (to === on) {
+      inTabs = false;
+      if (band !== on) { load(function () { playing = current(); }); }
+      draw();
+      return;
+    }
     switching = true;
+    switchingSince = Date.now();
     say('<b>Please wait while we switch to ' + NAMES[to] + '…</b><br>' +
-      'The TV’s own menus will appear for a few seconds.<br><small>Please don’t touch the remote.</small>');
+      'The TV’s own menus will appear for a few seconds.<br><small>Please don’t touch the remote, unless the TV asks to allow “Real TV”: choose Allow.</small>');
     // Long enough to be read before the menus cover it.
     setTimeout(function () {
-      R.press(to, log, function (sent) {
-        front();
-        load(function () {
-          settle(function () { arrived(to, sent); });
-        });
-      }, guideWait);
+      var tries = 0;
+      (function press() {
+        R.press(to, log, function (sent, failure) {
+          // Nothing was pressed: worth one more try.
+          // A refusal is the TV's answer: asking again gets the same one.
+          if (!sent && !tries++ && !/part way|refused/.test(failure)) { setTimeout(press, 2000); return; }
+          front();
+          var done = function () { settle(function () { arrived(to, sent, failure); }); };
+          // Even unread channels must end the switch, or the remote stays ignored.
+          load(done, done);
+        }, guideWait, why === 'retry' ? 1000 : 0);
+      }());
     }, 1000);
   }
 
@@ -108,7 +146,8 @@
     }());
   }
 
-  function arrived(to, sent) {
+  function arrived(to, sent, failure) {
+    log('arrived: wanted ' + NAMES[to] + ', on ' + NAMES[bandNow()] + ', channels read for ' + NAMES[band]);
     switching = false;
     source();
     playing = current();
@@ -121,8 +160,13 @@
       if (!playChosen() && rows[0]) { tune(rows[0]); }
       log('switched, ' + (document.hidden ? 'hidden' : 'in front'));
     } else {
-      log('switch failed, sent ' + sent);
-      say('<b>The TV didn’t switch to ' + NAMES[to] + '.</b><br><br><small>OK to try again. Back to close.</small>');
+      log('SWITCH FAILED, presses ' + (sent ? 'all sent' : 'not sent: ' + failure));
+      // Forgotten, or opening the app would never switch again.
+      leave = null;
+      var why = sent ? 'The buttons were pressed, but the TV stayed where it was.' : /refused/.test(failure) ?
+        'The TV’s remote service turned this app away. Check for a TV software update (Settings, Support), or unplug the TV at the wall for a minute, then try again.' : failure;
+      say('<b>The TV didn’t switch to ' + NAMES[to] + '.</b><br>' + esc(why) +
+        '<br><br><small>OK to try again. Back to close. The Log tab has the details.</small>');
       retry = to;
     }
     draw();
@@ -136,6 +180,18 @@
 
   function bandOf(channel) {
     return channel.originalNetworkID === 2 || channel.originalNetworkID === 59 ? 'dish' : 'aerial';
+  }
+
+  function bandNow() {
+    try { return bandOf(tizen.tvchannel.getCurrentChannel()); } catch (e) { log('current channel: ' + e.message); return band; }
+  }
+
+  // The kept log on screen, newest page first.
+  function showLog(from) {
+    var end = Math.max(PAGE, Math.min(lines.length, from));
+    say(esc(lines.slice(Math.max(0, end - PAGE), end).join('\n')));
+    $('ask').className = 'log';
+    logFrom = end;
   }
 
   // A tile chosen on the TV's home bar names a Saorview channel.
@@ -170,12 +226,19 @@
     if (!leave) { return false; }
     pending = null;
     if (full) { setFull(false); }
+    log('home bar asked for ' + NAMES[leave]);
     (function go(tries) {
-      if (switching) { return; }
-      if (band === leave) { close(); return; }
+      if (switching) { log('ignored: a switch is already running'); return; }
+      if (bandNow() === leave) {
+        var seen = '';
+        try { var c = tizen.tvchannel.getCurrentChannel(); seen = ' (TV reports ' + c.channelName + ', network ' + c.originalNetworkID + ')'; } catch (e) {}
+        log('already on ' + NAMES[leave] + seen + ', closing');
+        close();
+        return;
+      }
       // The home bar may still be up: a press would go to it.
       if (!document.hasFocus() && tries < 10) { setTimeout(function () { go(tries + 1); }, 500); return; }
-      switchTo(leave, 3000);
+      switchTo(leave, 2500, 'home bar');
     }(0));
     return true;
   }
@@ -212,22 +275,27 @@
 
   // This is Saorview TV: opened while the TV is on Freesat, it switches.
   function preferSaorview(tries) {
-    if (band !== 'dish' || switching || leave || document.hidden) { return; }
+    if (switching || leave || document.hidden || bandNow() !== 'dish') { return; }
     // Opened from the home bar, which may still be up: a press would go to it.
     tries = typeof tries === 'number' ? tries : 0;
     if (!document.hasFocus() && tries < 10) { setTimeout(function () { preferSaorview(tries + 1); }, 500); return; }
     log('opening on Freesat, switching' + (tries ? ' after waiting for focus' : ''));
     // The guide draws more slowly just after the app has opened.
-    switchTo('aerial', 3000);
+    switchTo('aerial', 2500, 'opened on Freesat');
   }
 
   // Has the aerial been switched by hand since we last looked?
   function check() {
     var now;
-    if (switching) { return; }
+    if (switching) {
+      // Something never answered. Left alone, every later press is ignored.
+      if (Date.now() - switchingSince > 90000) { log('switch stuck for 90 s, given up'); switching = false; leave = null; say(''); load(); }
+      return;
+    }
     try { now = tizen.tvchannel.getCurrentChannel(); } catch (e) { return; }
     var on = bandOf(now);
     if (on === band) { playing = current(); return; }
+    log('TV is now on ' + NAMES[on]);
     say('');
     load(function () { playing = current(); if (playing >= 0) { selected = playing; } });
   }
@@ -328,7 +396,7 @@
     $('clock').textContent = time(Date.now());
     $('tabs').innerHTML = BANDS.map(function (b, i) {
       return '<div class="tab' + (b === band ? ' chosen' : '') + (inTabs && i === tab ? ' on' : '') + '">' + NAMES[b] + '</div>';
-    }).join('') + '<span id="hint">⏯ Play/Pause switches</span>';
+    }).join('') + '<div class="tab small' + (inTabs && tab === 2 ? ' on' : '') + '">Log</div><span id="hint">⏯ Play/Pause switches</span>';
     // Listings that arrive while the strip is up fill it in.
     if (full && !$('banner').hidden) { fillBanner(); }
     if (full || !rows.length) { return; }
@@ -367,16 +435,21 @@
   document.addEventListener('keydown', function (e) {
     var k = e.keyCode, ok = k === 13;
     // The presses that change aerial mustn't move the guide too.
-    if (switching) { return; }
+    if (switching) { log('key ' + k + ' ignored: switching'); return; }
+    if (!$('ask').hidden && logFrom >= 0) {
+      if (k === 38) { showLog(logFrom - PAGE); } else if (k === 40) { showLog(logFrom + PAGE); }
+      else if (ok || k === 10009) { say(''); }
+      return;
+    }
     if (!$('ask').hidden) {
-      if (ok && retry) { var to = retry; say(''); switchTo(to); }
+      if (ok && retry) { var to = retry; say(''); switchTo(to, 3000, 'retry'); }
       else if (ok || k === 10009) { say(''); }
       return;
     }
     // Play/Pause swaps between Saorview and Freesat.
     if (k === 10252 || k === 415 || k === 19) {
       if (full) { setFull(false); }
-      switchTo(band === 'aerial' ? 'dish' : 'aerial');
+      switchTo(bandNow() === 'aerial' ? 'dish' : 'aerial', 0, 'play/pause');
     } else if (!full && (k === 427 || k === 428)) {
       // In the guide the channel rocker turns a page, as in the TV's own.
       inTabs = false;
@@ -386,9 +459,10 @@
       if (k === 38) { step(1); } else if (k === 40) { step(-1); }
       else if (k === 39) { banner(); } else if (ok || k === 10009) { setFull(false); }
     } else if (inTabs) {
-      if (k === 37) { tab = 0; } else if (k === 39) { tab = 1; }
+      if (k === 37) { tab = Math.max(0, tab - 1); } else if (k === 39) { tab = Math.min(2, tab + 1); }
       else if (k === 40 || k === 10009) { inTabs = false; }
-      else if (ok) { switchTo(BANDS[tab]); }
+      else if (ok && tab === 2) { showLog(lines.length); return; }
+      else if (ok) { switchTo(BANDS[tab], 0, 'tab'); }
     } else if (k === 38) {
       if (selected === 0) { inTabs = true; tab = BANDS.indexOf(band); } else { move(-1); }
     } else if (k === 40) { move(1); }
@@ -404,6 +478,7 @@
   });
 
   window.onload = function () {
+    log('opened');
     ['ChannelUp', 'ChannelDown', 'MediaPlayPause', 'MediaPlay', 'MediaPause'].forEach(function (n) { try { tizen.tvinputdevice.registerKey(n); } catch (e) {} });
     source();
     loadServices();
@@ -425,7 +500,7 @@
     tiles();
     setInterval(draw, 30000);
     // Back from the TV's channel list or another app: the picture needs asking for again.
-    document.addEventListener('visibilitychange', function () { if (switching) { return; }
+    document.addEventListener('visibilitychange', function () { log(document.hidden ? 'hidden' : 'shown'); if (switching) { return; }
       if (document.hidden) { hiddenAt = Date.now(); try { tizen.tvwindow.hide(function () {}, function () {}); } catch (e) {} }
       else {
         source(); check(); draw();

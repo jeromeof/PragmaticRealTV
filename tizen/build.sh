@@ -25,4 +25,5 @@ $tizen package -t wgt -s "$profile" -- "$work" >/dev/null
 mv "$work/Saorview TV.wgt" "$work/SaorviewTV.wgt"
 $sdb connect $tv
 $tizen install -n SaorviewTV.wgt -t $model -- "$work"
-$tizen run -p PragRealTV.probe -t $model
+# NORUN=1 only installs: starting the app can change what the TV is showing.
+[ -n "${NORUN:-}" ] || $tizen run -p PragRealTV.probe -t $model

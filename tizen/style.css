@@ -39,3 +39,6 @@ html,body{margin:0;width:1920px;height:1080px;overflow:hidden;background:transpa
 #banner .bar i{display:block;height:8px;background:#f98bd0;border-radius:4px}
 .bnext{color:#c9bfcc;font-size:30px}
 .bhint{margin-top:10px;text-align:right;color:#f98bd0;font-size:28px}
+.tab.small{width:130px}
+#hint{font-size:24px;color:#c9bfcc}
+#ask.log{left:60px;top:60px;width:1800px;height:960px;overflow:hidden;text-align:left;white-space:pre-wrap;font:24px/44px monospace}
